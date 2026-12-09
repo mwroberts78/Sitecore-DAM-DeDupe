@@ -4,6 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "scan": "node find-dupes.ts",
+    "report": "node find-dupes.ts --report-only",
+    "lint": "biome check .",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
