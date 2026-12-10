@@ -11,24 +11,31 @@ const { values: args } = parseArgs({
 });
 
 const env = process.env;
+const reportOnly = args['report-only'];
+const missing: string[] = [];
 
-if (!args['report-only']) {
-  const missing = ['CH_BASE_URL', 'CH_CLIENT_ID', 'CH_CLIENT_SECRET'].filter(
-    (key) => !env[key],
+// Reads required variable;
+function required(name: string): string {
+  const value = env[name];
+  if (!value && !reportOnly) missing.push(name);
+  return value ?? '';
+}
+
+const baseUrl = required('CH_BASE_URL').replace(/\/+$/, '');
+const clientId = required('CH_CLIENT_ID');
+const clientSecret = required('CH_CLIENT_SECRET');
+
+if (missing.length) {
+  throw new Error(
+    `Missing required environment variables: ${missing.join(', ')}`,
   );
-
-  if (missing.length) {
-    throw new Error(
-      `Missing required environment variables: ${missing.join(', ')}`,
-    );
-  }
 }
 
 export const config = {
   args,
-  baseUrl: (env.CH_BASE_URL ?? '').replace(/\/+$/, ''),
-  clientId: env.CH_CLIENT_ID ?? '',
-  clientSecret: env.CLIENT_SECRET ?? '',
+  baseUrl,
+  clientId,
+  clientSecret,
   // Max differing bits (out of 128) for two images to count as near-duplicates
   threshold: Number(args.threshold ?? env.MATCH_THRESHOLD ?? 10),
   concurrency: Number(env.CONCURRENCY ?? 4),
