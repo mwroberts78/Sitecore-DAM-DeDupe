@@ -4,11 +4,14 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "scan": "node find-dupes.ts",
-    "report": "node find-dupes.ts --report-only",
+    "scan": "node --use-system-ca find-dupes.ts",
+    "report": "node --use-system-ca find-dupes.ts --report-only",
     "typecheck": "tsc",
     "lint": "biome check .",
     "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "keywords": [],
   "author": "",
