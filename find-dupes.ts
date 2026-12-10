@@ -353,6 +353,11 @@ async function main(): Promise<void> {
     console.log(
       `${t.failed} images failed to download (listed at the bottom of the report).`,
     );
+
+  if (t.webpSetAside)
+    console.log(
+      `${t.webpSetAside} WebP files set aside, not merged (see report/webp-set-aside.csv).`,
+    );
   console.log(`Review: ${join(config.reportDir, 'index.html')}`);
 
   const error = scanError ?? fatalError;

@@ -46,6 +46,10 @@
   .lightbox img { max-width:100%; max-height:80vh; background:#fff; }
   .empty { color:var(--muted); text-align:center; padding:40px; }
   details { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+  .aside { border-collapse:collapse; margin-top:8px; width:100%; }
+  .aside th { text-align:left; font-size:12px; color:var(--muted); padding:4px 8px; }
+  .aside td { padding:4px 8px; border-top:1px solid var(--line); }
+  .aside img { width:60px; height:60px; object-fit:contain; vertical-align:middle; margin-right:8px; background:#fff; }
 </style>
 </head>
 <body>
@@ -135,7 +139,8 @@
       el('div', { className: 'group-head' },
         el('h2', { textContent: `Group ${group.group}` }),
         el('span', { className: 'meta', textContent:
-          `${group.duplicates.length} possible duplicate${group.duplicates.length === 1 ? '' : 's'} · ${reviewed} reviewed` }),
+          `${group.duplicates.length} possible duplicate${group.duplicates.length === 1 ? '' : 's'} · ${reviewed} reviewed` +
+          (group.setAsideCount ? ` · ${group.setAsideCount} WebP set aside` : '') }),
         el('div', { className: 'actions' },
           el('button', { type: 'button', textContent: 'All duplicates', onclick: () => setDecision(group, allIds, 'dupe') }),
           el('button', { type: 'button', textContent: 'None are dupes', onclick: () => setDecision(group, allIds, 'keep') }))),
@@ -158,6 +163,18 @@
     const anyVisible = nodes.some((n) => !n.hidden);
     $('groups').replaceChildren(...nodes,
       !anyVisible ? el('p', { className: 'empty', textContent: 'No groups match the current filters.' }) : '',
+      data.setAside.length ? el('details', {},
+        el('summary', { textContent: `${data.setAside.length} WebP files set aside, not merged (also in webp-set-aside.csv)` }),
+        el('table', { className: 'aside' },
+          el('tr', {}, ['WebP file', 'Similarity', 'Keeper'].map((h) => el('th', { textContent: h }))),
+          data.setAside.map((w) => el('tr', {},
+            el('td', {},
+              el('img', { src: w.thumb, loading: 'lazy', alt: '' }),
+              el('a', { href: w.damUrl, target: '_blank', rel: 'noopener', textContent: `#${w.id} ${w.fileName || w.title}` })),
+            el('td', { textContent: w.similarity == null ? '' : `${w.similarity}%` }),
+            el('td', {}, w.keeper
+              ? el('a', { href: w.keeper.damUrl, target: '_blank', rel: 'noopener', textContent: `#${w.keeper.id} ${w.keeper.fileName || w.keeper.title}` })
+              : 'None: only matches other WebP files'))))) : '',
       data.failed.length ? el('details', {},
         el('summary', { textContent: `${data.failed.length} images could not be downloaded` }),
         el('ul', {}, data.failed.map((f) => el('li', { textContent: `#${f.id} ${f.fileName || ''} — ${f.error}` })))) : '');
@@ -168,6 +185,7 @@
     const reviewed = data.groups.flatMap((g) => g.duplicates).filter((d) => decisions[d.id]).length;
     $('stats').replaceChildren(
       `${t.groups} groups · ${t.possibleDuplicates} possible duplicates (${reviewed} reviewed) · ` +
+      `${t.webpSetAside} WebP set aside · ` +
       `${t.imagesHashed} images compared · generated ${new Date(data.generatedAt).toLocaleString()} `,
       !data.scanComplete ? el('span', { className: 'warn', textContent: '· partial scan' }) : '');
   }
