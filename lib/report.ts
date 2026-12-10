@@ -13,7 +13,7 @@ const csvCell = (value: unknown) =>
 
 // Leading BOM so Excel reads non-ASCII file names correctly.
 const toCsv = (rows: unknown[][]) =>
-  `uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 
 const dims = (a: { width: number | null; height: number | null }) =>
   a.width && a.height ? `${a.width}x${a.height}` : '';

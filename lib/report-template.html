@@ -50,6 +50,8 @@
   .aside th { text-align:left; font-size:12px; color:var(--muted); padding:4px 8px; }
   .aside td { padding:4px 8px; border-top:1px solid var(--line); }
   .aside img { width:60px; height:60px; object-fit:contain; vertical-align:middle; margin-right:8px; background:#fff; }
+  .more { margin-top:10px; }
+  .load-more { justify-self:center; padding:8px 18px; }
 </style>
 </head>
 <body>
@@ -61,6 +63,8 @@
     <label>Min similarity <input type="range" id="minSim" max="100"> <span id="minSimVal"></span></label>
     <label><input type="checkbox" id="hideReviewed"> Hide reviewed</label>
     <button id="exportCsv" type="button">Export decisions (CSV)</button>
+    <button id="importCsv" type="button">Import decisions</button>
+    <input type="file" id="importFile" accept=".csv" hidden>
   </div>
 </header>
 <main id="groups"></main>
@@ -68,165 +72,251 @@
 
 <script id="report-data" type="application/json">__REPORT_DATA__</script>
 <script>
-(() => {
-  const data = JSON.parse(document.getElementById('report-data').textContent);
-  const STORAGE_KEY = 'dam-dedupe-decisions';
-  const decisions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-  const cards = new Map();
-  const $ = (id) => document.getElementById(id);
-
-  function el(tag, props = {}, ...children) {
-    const node = Object.assign(document.createElement(tag), props);
-    node.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
-    return node;
-  }
-
-  const fmtBytes = (n) => !n ? '' : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
-  const fmtDims = (a) => (a.width && a.height ? `${a.width} × ${a.height}` : 'size unknown');
-  const fmtDate = (s) => (s ? new Date(s).toLocaleDateString() : '');
-
-  function setDecision(group, ids, value) {
-    for (const id of ids) {
-      if (decisions[id] === value && ids.length === 1) delete decisions[id];
-      else decisions[id] = value;
+  (() => {
+    const data = JSON.parse(document.getElementById('report-data').textContent);
+    const STORAGE_KEY = 'dam-dedupe-decisions';
+    const PAGE_SIZE = 40; // groups drawn at a time
+    const TILE_LIMIT = 24; // duplicates shown per group until expanded
+    const decisions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    const cards = new Map();
+    const expanded = new Set(); // group numbers showing all of their tiles
+    let shownGroups = PAGE_SIZE;
+    const $ = (id) => document.getElementById(id);
+  
+    function el(tag, props = {}, ...children) {
+      const node = Object.assign(document.createElement(tag), props);
+      node.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
+      return node;
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(decisions));
-    redraw(group);
-    updateStats();
-  }
-
-  function tile(asset, group, isPrimary) {
-    const decision = decisions[asset.id];
-    const button = (value, label) => el('button', {
-      type: 'button',
-      className: `${value}${decision === value ? ' on' : ''}`,
-      textContent: label,
-      onclick: () => setDecision(group, [asset.id], value),
-    });
-
-    return el('div', { className: `tile ${isPrimary ? 'primary' : decision || ''}` },
-      el('div', { className: 'thumb', title: 'Compare with suggested keeper',
-                  onclick: () => openCompare(group.primary, asset) },
-        el('img', { src: asset.thumb, loading: 'lazy', alt: '' })),
-      el('div', {}, isPrimary
-        ? el('span', { className: 'badge', textContent: 'Suggested keeper' })
-        : [el('span', { className: 'badge', textContent: `${asset.similarity}% similar` }),
-           asset.identical && el('span', { className: 'badge exact', textContent: 'Likely exact copy' })]),
-      el('div', { className: 'name', textContent: asset.title }),
-      el('div', { className: 'meta', textContent: asset.fileName || '' }),
-      el('div', { className: 'meta', textContent:
-        [fmtDims(asset), fmtBytes(asset.fileSize), fmtDate(asset.createdOn)].filter(Boolean).join(' · ') }),
-      el('a', { href: asset.damUrl, target: '_blank', rel: 'noopener', textContent: `Open #${asset.id} in DAM` }),
-      !isPrimary && el('div', { className: 'decide' }, button('dupe', 'Duplicate'), button('keep', 'Not a dupe')));
-  }
-
-  function visibleDuplicates(group) {
-    const min = Number($('minSim').value);
-    const query = $('search').value.trim().toLowerCase();
-    const dupes = group.duplicates.filter((d) => d.similarity >= min);
-    const matchesQuery = (a) => `${a.id} ${a.title} ${a.fileName}`.toLowerCase().includes(query);
-    if (query && ![group.primary, ...dupes].some(matchesQuery)) return [];
-    if ($('hideReviewed').checked && dupes.every((d) => decisions[d.id])) return [];
-    return dupes;
-  }
-
-  function groupCard(group) {
-    const dupes = visibleDuplicates(group);
-    if (!dupes.length) return el('div', { hidden: true });
-    const reviewed = group.duplicates.filter((d) => decisions[d.id]).length;
-    const allIds = group.duplicates.map((d) => d.id);
-    return el('section', { className: 'group' },
-      el('div', { className: 'group-head' },
-        el('h2', { textContent: `Group ${group.group}` }),
-        el('span', { className: 'meta', textContent:
-          `${group.duplicates.length} possible duplicate${group.duplicates.length === 1 ? '' : 's'} · ${reviewed} reviewed` +
-          (group.setAsideCount ? ` · ${group.setAsideCount} WebP set aside` : '') }),
-        el('div', { className: 'actions' },
-          el('button', { type: 'button', textContent: 'All duplicates', onclick: () => setDecision(group, allIds, 'dupe') }),
-          el('button', { type: 'button', textContent: 'None are dupes', onclick: () => setDecision(group, allIds, 'keep') }))),
-      el('div', { className: 'row' }, tile(group.primary, group, true), dupes.map((d) => tile(d, group, false))));
-  }
-
-  function redraw(group) {
-    const fresh = groupCard(group);
-    cards.get(group.group).replaceWith(fresh);
-    cards.set(group.group, fresh);
-  }
-
-  function render() {
-    $('minSimVal').textContent = `${$('minSim').value}%`;
-    const nodes = data.groups.map((g) => {
-      const card = groupCard(g);
-      cards.set(g.group, card);
-      return card;
-    });
-    const anyVisible = nodes.some((n) => !n.hidden);
-    $('groups').replaceChildren(...nodes,
-      !anyVisible ? el('p', { className: 'empty', textContent: 'No groups match the current filters.' }) : '',
-      data.setAside.length ? el('details', {},
-        el('summary', { textContent: `${data.setAside.length} WebP files set aside, not merged (also in webp-set-aside.csv)` }),
-        el('table', { className: 'aside' },
-          el('tr', {}, ['WebP file', 'Similarity', 'Keeper'].map((h) => el('th', { textContent: h }))),
-          data.setAside.map((w) => el('tr', {},
-            el('td', {},
-              el('img', { src: w.thumb, loading: 'lazy', alt: '' }),
-              el('a', { href: w.damUrl, target: '_blank', rel: 'noopener', textContent: `#${w.id} ${w.fileName || w.title}` })),
-            el('td', { textContent: w.similarity == null ? '' : `${w.similarity}%` }),
-            el('td', {}, w.keeper
-              ? el('a', { href: w.keeper.damUrl, target: '_blank', rel: 'noopener', textContent: `#${w.keeper.id} ${w.keeper.fileName || w.keeper.title}` })
-              : 'None: only matches other WebP files'))))) : '',
-      data.failed.length ? el('details', {},
-        el('summary', { textContent: `${data.failed.length} images could not be downloaded` }),
-        el('ul', {}, data.failed.map((f) => el('li', { textContent: `#${f.id} ${f.fileName || ''} — ${f.error}` })))) : '');
-  }
-
-  function updateStats() {
-    const t = data.totals;
-    const reviewed = data.groups.flatMap((g) => g.duplicates).filter((d) => decisions[d.id]).length;
-    $('stats').replaceChildren(
-      `${t.groups} groups · ${t.possibleDuplicates} possible duplicates (${reviewed} reviewed) · ` +
-      `${t.webpSetAside} WebP set aside · ` +
-      `${t.imagesHashed} images compared · generated ${new Date(data.generatedAt).toLocaleString()} `,
-      !data.scanComplete ? el('span', { className: 'warn', textContent: '· partial scan' }) : '');
-  }
-
-  function openCompare(primary, other) {
-    const figure = (a, label) => el('figure', {},
-      el('img', { src: a.thumb, alt: '' }),
-      el('figcaption', { textContent: `${label}: ${a.fileName || a.title} (${fmtDims(a)}, ${fmtBytes(a.fileSize)})` }));
-    const figures = [figure(primary, 'Suggested keeper')];
-    if (other.id !== primary.id) figures.push(figure(other, `${other.similarity}% similar`));
-    $('lightbox').replaceChildren(...figures);
-    $('lightbox').classList.add('open');
-  }
-
-  function exportCsv() {
-    const rows = [['group', 'decision', 'asset_id', 'file_name', 'similarity', 'keeper_id', 'keeper_file', 'dam_url']];
-    for (const g of data.groups) {
-      for (const d of g.duplicates) {
-        if (!decisions[d.id]) continue;
-        rows.push([g.group, decisions[d.id] === 'dupe' ? 'duplicate' : 'not duplicate',
-                   d.id, d.fileName, d.similarity, g.primary.id, g.primary.fileName, d.damUrl]);
+  
+    const debounce = (fn, ms) => {
+      let timer;
+      return () => {
+        clearTimeout(timer);
+        timer = setTimeout(fn, ms);
+      };
+    };
+  
+    const fmtBytes = (n) => !n ? '' : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+    const fmtDims = (a) => (a.width && a.height ? `${a.width} × ${a.height}` : 'size unknown');
+    const fmtDate = (s) => (s ? new Date(s).toLocaleDateString() : '');
+  
+    function saveDecisions() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(decisions));
+    }
+  
+    function setDecision(group, ids, value, hiddenCount = 0) {
+      if (ids.length > 1) {
+        const label = value === 'dupe' ? 'Duplicate' : 'Not a dupe';
+        const unseen = hiddenCount ? ` ${hiddenCount.toLocaleString()} of them are not shown on screen.` : '';
+        if (!confirm(`Mark ${ids.length.toLocaleString()} files in group ${group.group} as "${label}"?${unseen}`)) return;
       }
+      for (const id of ids) {
+        if (decisions[id] === value && ids.length === 1) delete decisions[id];
+        else decisions[id] = value;
+      }
+      saveDecisions();
+      redraw(group);
+      updateStats();
     }
-    const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
-    el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })),
-              download: 'dam-duplicate-decisions.csv' }).click();
-  }
-
-  const minSimilarity = Math.floor((1 - data.threshold / data.hashBits) * 100);
-  $('minSim').min = minSimilarity;
-  $('minSim').value = minSimilarity;
-  $('search').addEventListener('input', render);
-  $('minSim').addEventListener('input', render);
-  $('hideReviewed').addEventListener('change', render);
-  $('exportCsv').addEventListener('click', exportCsv);
-  $('lightbox').addEventListener('click', () => $('lightbox').classList.remove('open'));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('lightbox').classList.remove('open'); });
-
-  updateStats();
-  render();
-})();
-</script>
+  
+    function tile(asset, group, isPrimary) {
+      const decision = decisions[asset.id];
+      const button = (value, label) => el('button', {
+        type: 'button',
+        className: `${value}${decision === value ? ' on' : ''}`,
+        textContent: label,
+        onclick: () => setDecision(group, [asset.id], value),
+      });
+  
+      return el('div', { className: `tile ${isPrimary ? 'primary' : decision || ''}` },
+        el('div', { className: 'thumb', title: 'Compare with suggested keeper',
+                    onclick: () => openCompare(group.primary, asset) },
+          el('img', { src: asset.thumb, loading: 'lazy', decoding: 'async', alt: '' })),
+        el('div', {}, isPrimary
+          ? el('span', { className: 'badge', textContent: 'Suggested keeper' })
+          : [el('span', { className: 'badge', textContent: `${asset.similarity}% similar` }),
+             asset.identical && el('span', { className: 'badge exact', textContent: 'Likely exact copy' })]),
+        el('div', { className: 'name', textContent: asset.title }),
+        el('div', { className: 'meta', textContent: asset.fileName || '' }),
+        el('div', { className: 'meta', textContent:
+          [fmtDims(asset), fmtBytes(asset.fileSize), fmtDate(asset.createdOn)].filter(Boolean).join(' · ') }),
+        el('a', { href: asset.damUrl, target: '_blank', rel: 'noopener', textContent: `Open #${asset.id} in DAM` }),
+        !isPrimary && el('div', { className: 'decide' }, button('dupe', 'Duplicate'), button('keep', 'Not a dupe')));
+    }
+  
+    function visibleDuplicates(group) {
+      const min = Number($('minSim').value);
+      const query = $('search').value.trim().toLowerCase();
+      const dupes = group.duplicates.filter((d) => d.similarity >= min);
+      const matchesQuery = (a) => `${a.id} ${a.title} ${a.fileName}`.toLowerCase().includes(query);
+      if (query && ![group.primary, ...dupes].some(matchesQuery)) return [];
+      if ($('hideReviewed').checked && dupes.every((d) => decisions[d.id])) return [];
+      return dupes;
+    }
+  
+    function groupCard(group) {
+      const dupes = visibleDuplicates(group);
+      if (!dupes.length) return el('div', { hidden: true });
+  
+      const isExpanded = expanded.has(group.group);
+      const shown = isExpanded ? dupes : dupes.slice(0, TILE_LIMIT);
+      const hiddenCount = dupes.length - shown.length;
+      const reviewed = group.duplicates.filter((d) => decisions[d.id]).length;
+      const ids = dupes.map((d) => d.id);
+      const count = dupes.length.toLocaleString();
+  
+      return el('section', { className: 'group' },
+        el('div', { className: 'group-head' },
+          el('h2', { textContent: `Group ${group.group}` }),
+          el('span', { className: 'meta', textContent:
+            `${group.duplicates.length} possible duplicate${group.duplicates.length === 1 ? '' : 's'} · ${reviewed} reviewed` +
+            (group.setAsideCount ? ` · ${group.setAsideCount} WebP set aside` : '') }),
+          el('div', { className: 'actions' },
+            el('button', { type: 'button', textContent: `Mark ${count} as duplicates`,
+                           onclick: () => setDecision(group, ids, 'dupe', hiddenCount) }),
+            el('button', { type: 'button', textContent: `Mark ${count} as not dupes`,
+                           onclick: () => setDecision(group, ids, 'keep', hiddenCount) }))),
+        el('div', { className: 'row' }, tile(group.primary, group, true), shown.map((d) => tile(d, group, false))),
+        hiddenCount > 0 && el('button', { type: 'button', className: 'more',
+          textContent: `Show all ${count} (${hiddenCount.toLocaleString()} more)`,
+          onclick: () => { expanded.add(group.group); redraw(group); } }),
+        isExpanded && dupes.length > TILE_LIMIT && el('button', { type: 'button', className: 'more',
+          textContent: 'Show fewer',
+          onclick: () => { expanded.delete(group.group); redraw(group); } }));
+    }
+  
+    function redraw(group) {
+      const old = cards.get(group.group);
+      if (!old) return;
+      const fresh = groupCard(group);
+      old.replaceWith(fresh);
+      cards.set(group.group, fresh);
+    }
+  
+    function render() {
+      $('minSimVal').textContent = `${$('minSim').value}%`;
+      const visible = data.groups.filter((g) => visibleDuplicates(g).length);
+      const page = visible.slice(0, shownGroups);
+      const remaining = visible.length - page.length;
+  
+      cards.clear();
+      const nodes = page.map((g) => {
+        const card = groupCard(g);
+        cards.set(g.group, card);
+        return card;
+      });
+  
+      $('groups').replaceChildren(...nodes,
+        !visible.length ? el('p', { className: 'empty', textContent: 'No groups match the current filters.' }) : '',
+        remaining > 0 ? el('button', { type: 'button', className: 'load-more',
+          textContent: `Show ${Math.min(PAGE_SIZE, remaining)} more groups (${remaining.toLocaleString()} not shown)`,
+          onclick: () => { shownGroups += PAGE_SIZE; render(); } }) : '',
+        data.setAside.length ? el('details', {},
+          el('summary', { textContent: `${data.setAside.length} WebP files set aside, not merged (also in webp-set-aside.csv)` }),
+          el('table', { className: 'aside' },
+            el('tr', {}, ['WebP file', 'Similarity', 'Keeper'].map((h) => el('th', { textContent: h }))),
+            data.setAside.map((w) => el('tr', {},
+              el('td', {},
+                el('img', { src: w.thumb, loading: 'lazy', decoding: 'async', alt: '' }),
+                el('a', { href: w.damUrl, target: '_blank', rel: 'noopener', textContent: `#${w.id} ${w.fileName || w.title}` })),
+              el('td', { textContent: w.similarity == null ? '' : `${w.similarity}%` }),
+              el('td', {}, w.keeper
+                ? el('a', { href: w.keeper.damUrl, target: '_blank', rel: 'noopener', textContent: `#${w.keeper.id} ${w.keeper.fileName || w.keeper.title}` })
+                : 'None: only matches other WebP files'))))) : '',
+        data.failed.length ? el('details', {},
+          el('summary', { textContent: `${data.failed.length} images could not be downloaded` }),
+          el('ul', {}, data.failed.map((f) => el('li', { textContent: `#${f.id} ${f.fileName || ''} — ${f.error}` })))) : '');
+    }
+  
+    function updateStats() {
+      const t = data.totals;
+      const reviewed = data.groups.flatMap((g) => g.duplicates).filter((d) => decisions[d.id]).length;
+      $('stats').replaceChildren(
+        `${t.groups} groups · ${t.possibleDuplicates} possible duplicates (${reviewed} reviewed) · ` +
+        `${t.webpSetAside} WebP set aside · ` +
+        `${t.imagesHashed} images compared · generated ${new Date(data.generatedAt).toLocaleString()} `,
+        !data.scanComplete ? el('span', { className: 'warn', textContent: '· partial scan' }) : '');
+    }
+  
+    function openCompare(primary, other) {
+      const figure = (a, label) => el('figure', {},
+        el('img', { src: a.thumb, alt: '' }),
+        el('figcaption', { textContent: `${label}: ${a.fileName || a.title} (${fmtDims(a)}, ${fmtBytes(a.fileSize)})` }));
+      const figures = [figure(primary, 'Suggested keeper')];
+      if (other.id !== primary.id) figures.push(figure(other, `${other.similarity}% similar`));
+      $('lightbox').replaceChildren(...figures);
+      $('lightbox').classList.add('open');
+    }
+  
+    function exportCsv() {
+      const rows = [['group', 'decision', 'asset_id', 'file_name', 'similarity', 'keeper_id', 'keeper_file', 'dam_url']];
+      for (const g of data.groups) {
+        for (const d of g.duplicates) {
+          if (!decisions[d.id]) continue;
+          rows.push([g.group, decisions[d.id] === 'dupe' ? 'duplicate' : 'not duplicate',
+                     d.id, d.fileName, d.similarity, g.primary.id, g.primary.fileName, d.damUrl]);
+        }
+      }
+      const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
+      el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })),
+                download: 'dam-duplicate-decisions.csv' }).click();
+    }
+  
+    // Reads a CSV made by "Export decisions" back into this page.
+    function parseCsv(text) {
+      return text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean)
+        .map((line) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replaceAll('""', '"')));
+    }
+  
+    async function importCsv(file) {
+      const rows = parseCsv(await file.text());
+      const header = rows.shift() ?? [];
+      const idCol = header.indexOf('asset_id');
+      const decisionCol = header.indexOf('decision');
+      if (idCol < 0 || decisionCol < 0) {
+        alert('This file is not a decisions export from this page.');
+        return;
+      }
+      let count = 0;
+      for (const row of rows) {
+        const value = row[decisionCol] === 'duplicate' ? 'dupe'
+          : row[decisionCol] === 'not duplicate' ? 'keep' : null;
+        if (!value || !row[idCol]) continue;
+        decisions[row[idCol]] = value;
+        count++;
+      }
+      saveDecisions();
+      updateStats();
+      render();
+      alert(`Imported ${count.toLocaleString()} decisions.`);
+    }
+  
+    // Filters start again from the first page of groups.
+    const refilter = debounce(() => {
+      shownGroups = PAGE_SIZE;
+      render();
+    }, 200);
+  
+    const minSimilarity = Math.floor((1 - data.threshold / data.hashBits) * 100);
+    $('minSim').min = minSimilarity;
+    $('minSim').value = minSimilarity;
+    $('search').addEventListener('input', refilter);
+    $('minSim').addEventListener('input', refilter);
+    $('hideReviewed').addEventListener('change', refilter);
+    $('exportCsv').addEventListener('click', exportCsv);
+    $('importCsv').addEventListener('click', () => $('importFile').click());
+    $('importFile').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) importCsv(file);
+      e.target.value = '';
+    });
+    $('lightbox').addEventListener('click', () => $('lightbox').classList.remove('open'));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('lightbox').classList.remove('open'); });
+  
+    updateStats();
+    render();
+  })();
+  </script>
 </body>
 </html>
