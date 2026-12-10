@@ -133,8 +133,11 @@ export function writeReport({
         .length,
       noRendition: records.filter((r) => r.status === 'no-rendition').length,
       failed: failed.length,
-      groups: groups.length,
-      possibleDuplicates: groups.reduce((n, g) => n + g.matches.length, 0),
+      groups: reviewGroups.length,
+      possibleDuplicates: reviewGroups.reduce(
+        (n, g) => n + g.duplicates.length,
+        0,
+      ),
       webpSetAside: setAside.length,
     },
     groups: reviewGroups,
