@@ -9,6 +9,9 @@ const { values: args } = parseArgs({
     'refresh-metadata': { type: 'boolean', default: false },
     fresh: { type: 'boolean', default: false },
     threshold: { type: 'string' },
+    group: { type: 'string', multiple: true },
+    limit: { type: 'string' },
+    all: { type: 'boolean', default: false },
   },
 });
 

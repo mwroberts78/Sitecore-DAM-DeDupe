@@ -9,6 +9,7 @@
     "refresh-metadata": "node --use-system-ca find-dupes.ts --refresh-metadata",
     "inspect-links": "node --use-system-ca tools/inspect-public-links.ts",
     "sample-links": "node --use-system-ca tools/sample-public-links.ts",
+    "link-census": "node --use-system-ca tools/link-census.ts",
     "typecheck": "tsc",
     "lint": "biome check .",
     "test": "echo \"Error: no test specified\" && exit 1"
