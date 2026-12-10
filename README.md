@@ -17,8 +17,7 @@ runs the `.ts` files directly, with no build step.
 | `pnpm report`                       | Rebuild the report from saved data, no DAM calls                        |
 | `pnpm refresh-metadata`             | Update names, sizes and dimensions on scanned assets, no downloads      |
 | `pnpm inspect-links <assetId> ...`  | Read-only: print an asset's file properties, relations and public links |
-| `pnpm sample-links [count]`         | Read-only: list a sample of public links and whether their asset is in  |
-|                                     | a duplicate group                                                       |
+| `pnpm sample-links [count]`         | Read-only: list a sample of public links and whether their asset is in a duplicate group |
 | `node find-dupes.ts --threshold 6`  | Stricter matching (fewer, closer matches)                               |
 | `node find-dupes.ts --retry-failed` | Retry every failed download, ignoring the 3-attempt limit               |
 | `node find-dupes.ts --fresh`        | Move `data/` to a backup folder and rescan everything                   |
