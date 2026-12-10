@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAM Duplicate Review</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1c2430; --muted:#667085; --line:#e2e5ea;
+          --accent:#1f6feb; --dupe:#d92d20; --keep:#12b76a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line);
+           padding:12px 20px; display:flex; flex-wrap:wrap; gap:10px 24px; align-items:center; }
+  header h1 { font-size:16px; margin:0; }
+  .stats { color:var(--muted); }
+  .warn { color:var(--dupe); font-weight:600; }
+  .controls { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-left:auto; }
+  .controls input[type=search] { padding:6px 10px; border:1px solid var(--line); border-radius:6px; width:220px; }
+  button { font:inherit; padding:5px 10px; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  main { padding:20px; display:grid; gap:16px; }
+  .group { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .group-head { display:flex; gap:12px; align-items:baseline; margin-bottom:10px; }
+  .group-head h2 { font-size:15px; margin:0; }
+  .group-head .actions { margin-left:auto; display:flex; gap:6px; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; }
+  .tile { width:210px; border:2px solid var(--line); border-radius:8px; padding:8px; display:flex; flex-direction:column; gap:4px; }
+  .tile.primary { border-color:var(--accent); background:#f5f9ff; }
+  .tile.dupe { border-color:var(--dupe); }
+  .tile.keep { border-color:var(--keep); }
+  .thumb { height:170px; display:flex; align-items:center; justify-content:center; background:#fff; border-radius:4px; cursor:zoom-in; }
+  .thumb img { max-width:100%; max-height:100%; }
+  .name { font-weight:600; word-break:break-word; }
+  .meta { color:var(--muted); font-size:12px; word-break:break-all; }
+  .badge { display:inline-block; font-size:11px; padding:1px 7px; margin-right:4px; border-radius:10px; background:#eef4ff; color:var(--accent); }
+  .badge.exact { background:#fef3f2; color:var(--dupe); }
+  a { color:var(--accent); font-size:12px; }
+  .decide { display:flex; gap:4px; margin-top:auto; padding-top:4px; }
+  .decide button { flex:1; font-size:12px; padding:4px; }
+  .decide button.on.dupe { background:var(--dupe); color:#fff; border-color:var(--dupe); }
+  .decide button.on.keep { background:var(--keep); color:#fff; border-color:var(--keep); }
+  .lightbox { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center;
+              justify-content:center; gap:24px; padding:24px; z-index:10; cursor:zoom-out; }
+  .lightbox.open { display:flex; }
+  .lightbox figure { margin:0; color:#fff; text-align:center; flex:1; max-width:46vw; }
+  .lightbox img { max-width:100%; max-height:80vh; background:#fff; }
+  .empty { color:var(--muted); text-align:center; padding:40px; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>DAM duplicate review</h1>
+  <span class="stats" id="stats"></span>
+  <div class="controls">
+    <input type="search" id="search" placeholder="Filter by name or ID">
+    <label>Min similarity <input type="range" id="minSim" max="100"> <span id="minSimVal"></span></label>
+    <label><input type="checkbox" id="hideReviewed"> Hide reviewed</label>
+    <button id="exportCsv" type="button">Export decisions (CSV)</button>
+  </div>
+</header>
+<main id="groups"></main>
+<div class="lightbox" id="lightbox"></div>
+
+<script id="report-data" type="application/json">__REPORT_DATA__</script>
+<script>
+(() => {
+  const data = JSON.parse(document.getElementById('report-data').textContent);
+  const STORAGE_KEY = 'dam-dedupe-decisions';
+  const decisions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  const cards = new Map();
+  const $ = (id) => document.getElementById(id);
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
+    return node;
+  }
+
+  const fmtBytes = (n) => !n ? '' : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  const fmtDims = (a) => (a.width && a.height ? `${a.width} × ${a.height}` : 'size unknown');
+  const fmtDate = (s) => (s ? new Date(s).toLocaleDateString() : '');
+
+  function setDecision(group, ids, value) {
+    for (const id of ids) {
+      if (decisions[id] === value && ids.length === 1) delete decisions[id];
+      else decisions[id] = value;
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(decisions));
+    redraw(group);
+    updateStats();
+  }
+
+  function tile(asset, group, isPrimary) {
+    const decision = decisions[asset.id];
+    const button = (value, label) => el('button', {
+      type: 'button',
+      className: `${value}${decision === value ? ' on' : ''}`,
+      textContent: label,
+      onclick: () => setDecision(group, [asset.id], value),
+    });
+
+    return el('div', { className: `tile ${isPrimary ? 'primary' : decision || ''}` },
+      el('div', { className: 'thumb', title: 'Compare with suggested keeper',
+                  onclick: () => openCompare(group.primary, asset) },
+        el('img', { src: asset.thumb, loading: 'lazy', alt: '' })),
+      el('div', {}, isPrimary
+        ? el('span', { className: 'badge', textContent: 'Suggested keeper' })
+        : [el('span', { className: 'badge', textContent: `${asset.similarity}% similar` }),
+           asset.identical && el('span', { className: 'badge exact', textContent: 'Likely exact copy' })]),
+      el('div', { className: 'name', textContent: asset.title }),
+      el('div', { className: 'meta', textContent: asset.fileName || '' }),
+      el('div', { className: 'meta', textContent:
+        [fmtDims(asset), fmtBytes(asset.fileSize), fmtDate(asset.createdOn)].filter(Boolean).join(' · ') }),
+      el('a', { href: asset.damUrl, target: '_blank', rel: 'noopener', textContent: `Open #${asset.id} in DAM` }),
+      !isPrimary && el('div', { className: 'decide' }, button('dupe', 'Duplicate'), button('keep', 'Not a dupe')));
+  }
+
+  function visibleDuplicates(group) {
+    const min = Number($('minSim').value);
+    const query = $('search').value.trim().toLowerCase();
+    const dupes = group.duplicates.filter((d) => d.similarity >= min);
+    const matchesQuery = (a) => `${a.id} ${a.title} ${a.fileName}`.toLowerCase().includes(query);
+    if (query && ![group.primary, ...dupes].some(matchesQuery)) return [];
+    if ($('hideReviewed').checked && dupes.every((d) => decisions[d.id])) return [];
+    return dupes;
+  }
+
+  function groupCard(group) {
+    const dupes = visibleDuplicates(group);
+    if (!dupes.length) return el('div', { hidden: true });
+    const reviewed = group.duplicates.filter((d) => decisions[d.id]).length;
+    const allIds = group.duplicates.map((d) => d.id);
+    return el('section', { className: 'group' },
+      el('div', { className: 'group-head' },
+        el('h2', { textContent: `Group ${group.group}` }),
+        el('span', { className: 'meta', textContent:
+          `${group.duplicates.length} possible duplicate${group.duplicates.length === 1 ? '' : 's'} · ${reviewed} reviewed` }),
+        el('div', { className: 'actions' },
+          el('button', { type: 'button', textContent: 'All duplicates', onclick: () => setDecision(group, allIds, 'dupe') }),
+          el('button', { type: 'button', textContent: 'None are dupes', onclick: () => setDecision(group, allIds, 'keep') }))),
+      el('div', { className: 'row' }, tile(group.primary, group, true), dupes.map((d) => tile(d, group, false))));
+  }
+
+  function redraw(group) {
+    const fresh = groupCard(group);
+    cards.get(group.group).replaceWith(fresh);
+    cards.set(group.group, fresh);
+  }
+
+  function render() {
+    $('minSimVal').textContent = `${$('minSim').value}%`;
+    const nodes = data.groups.map((g) => {
+      const card = groupCard(g);
+      cards.set(g.group, card);
+      return card;
+    });
+    const anyVisible = nodes.some((n) => !n.hidden);
+    $('groups').replaceChildren(...nodes,
+      !anyVisible ? el('p', { className: 'empty', textContent: 'No groups match the current filters.' }) : '',
+      data.failed.length ? el('details', {},
+        el('summary', { textContent: `${data.failed.length} images could not be downloaded` }),
+        el('ul', {}, data.failed.map((f) => el('li', { textContent: `#${f.id} ${f.fileName || ''} — ${f.error}` })))) : '');
+  }
+
+  function updateStats() {
+    const t = data.totals;
+    const reviewed = data.groups.flatMap((g) => g.duplicates).filter((d) => decisions[d.id]).length;
+    $('stats').replaceChildren(
+      `${t.groups} groups · ${t.possibleDuplicates} possible duplicates (${reviewed} reviewed) · ` +
+      `${t.imagesHashed} images compared · generated ${new Date(data.generatedAt).toLocaleString()} `,
+      !data.scanComplete ? el('span', { className: 'warn', textContent: '· partial scan' }) : '');
+  }
+
+  function openCompare(primary, other) {
+    const figure = (a, label) => el('figure', {},
+      el('img', { src: a.thumb, alt: '' }),
+      el('figcaption', { textContent: `${label}: ${a.fileName || a.title} (${fmtDims(a)}, ${fmtBytes(a.fileSize)})` }));
+    const figures = [figure(primary, 'Suggested keeper')];
+    if (other.id !== primary.id) figures.push(figure(other, `${other.similarity}% similar`));
+    $('lightbox').replaceChildren(...figures);
+    $('lightbox').classList.add('open');
+  }
+
+  function exportCsv() {
+    const rows = [['group', 'decision', 'asset_id', 'file_name', 'similarity', 'keeper_id', 'keeper_file', 'dam_url']];
+    for (const g of data.groups) {
+      for (const d of g.duplicates) {
+        if (!decisions[d.id]) continue;
+        rows.push([g.group, decisions[d.id] === 'dupe' ? 'duplicate' : 'not duplicate',
+                   d.id, d.fileName, d.similarity, g.primary.id, g.primary.fileName, d.damUrl]);
+      }
+    }
+    const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
+    el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })),
+              download: 'dam-duplicate-decisions.csv' }).click();
+  }
+
+  const minSimilarity = Math.floor((1 - data.threshold / data.hashBits) * 100);
+  $('minSim').min = minSimilarity;
+  $('minSim').value = minSimilarity;
+  $('search').addEventListener('input', render);
+  $('minSim').addEventListener('input', render);
+  $('hideReviewed').addEventListener('change', render);
+  $('exportCsv').addEventListener('click', exportCsv);
+  $('lightbox').addEventListener('click', () => $('lightbox').classList.remove('open'));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('lightbox').classList.remove('open'); });
+
+  updateStats();
+  render();
+})();
+</script>
+</body>
+</html>
