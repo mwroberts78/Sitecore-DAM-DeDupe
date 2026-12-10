@@ -118,7 +118,7 @@ function toRecord(entity: DamEntity): AssetFields {
     fileName,
     width: toNumber(file.width),
     height: toNumber(file.height),
-    fileSize: toNumber(file.filesize),
+    fileSize: toNumber(file.filesizebytes),
     createdOn: entity.created_on ?? null,
     thumbUrl: pickRendition(entity),
   };
