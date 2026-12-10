@@ -59,13 +59,16 @@ const progress = {
   nonImages: 0,
 };
 
-process.on('SIGINT', () => {
+function requestStop(): void {
   if (stopping) process.exit(130); // second Ctrl+C: quit now (saved data is safe)
   stopping = true;
   console.log(
     '\nStopping: finishing in-flight downloads, then saving. Ctrl+C again to quit immediately.',
   );
-});
+}
+
+process.on('SIGINT', requestStop);
+process.on('SIGTERM', requestStop);
 
 // -- DAM helpers
 function firstScrollUrl(): string {

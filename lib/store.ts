@@ -67,7 +67,23 @@ export class Store {
       updatedAt: new Date().toISOString(),
     };
     writeFileSync(tmp, JSON.stringify(body, null, 2));
-    renameSync(tmp, this.#statePath);
+
+    // Windows: antivirus/indexer has a tendency to lock new files
+    for (let attempt = 1; ; attempt++) {
+      try {
+        renameSync(tmp, this.#statePath);
+        return;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (attempt >= 5 || (code !== 'EPERM' && code !== 'EBUSY')) throw err;
+        Atomics.wait(
+          new Int32Array(new SharedArrayBuffer(4)),
+          0,
+          0,
+          100 * attempt,
+        );
+      }
+    }
   }
 
   thumbPath(id: number): string {
