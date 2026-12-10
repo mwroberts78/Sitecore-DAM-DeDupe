@@ -290,6 +290,43 @@ async function retryFailed(): Promise<void> {
   await runPool(todo, processAsset);
 }
 
+// Reread the DAM listing and update metadata (name, size, dimensions, rendition link) on records already have.
+// Keeps hashes; no downloads.
+async function refreshMetadata(): Promise<void> {
+  let url: string | null = firstScrollUrl();
+  let pages = 0;
+  let updated = 0;
+
+  while (url && !stopping) {
+    const page: ScrollPage = await fetchJson<ScrollPage>(url);
+    const entities = page.items ?? [];
+
+    for (const entity of entities) {
+      const existing = store.records.get(entity.id);
+      if (!existing) continue;
+      const fresh = toRecord(entity);
+      const merged = {
+        ...existing,
+        ...fresh,
+        thumbUrl: fresh.thumbUrl ?? existing.thumbUrl,
+      };
+      if (JSON.stringify(merged) !== JSON.stringify(existing)) {
+        store.put(merged);
+        updated++;
+      }
+    }
+
+    pages++;
+    process.stdout.write(
+      `\rPages read: ${pages} | records updated: ${updated}  `,
+    );
+    url =
+      entities.length && page.next?.href
+        ? normalizeNextUrl(page.next.href)
+        : null;
+  }
+}
+
 // -- Main
 async function main(): Promise<void> {
   let scanError: unknown = null;
@@ -298,9 +335,14 @@ async function main(): Promise<void> {
     try {
       console.log('Authenticating with Sitecore DAM...');
       await getAccessToken();
-      console.log('Listing assets and hashing images...');
-      await scan();
-      if (!stopping) await retryFailed();
+      if (config.args['refresh-metadata']) {
+        console.log('Refreshing metadata from the DAM (no downloads)...');
+        await refreshMetadata();
+      } else {
+        console.log('Listing assets and hashing images...');
+        await scan();
+        if (!stopping) await retryFailed();
+      }
     } catch (err) {
       scanError = err;
     }

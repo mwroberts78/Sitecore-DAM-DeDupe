@@ -2,9 +2,11 @@ import 'dotenv/config';
 import { parseArgs } from 'node:util';
 
 const { values: args } = parseArgs({
+  allowPositionals: true,
   options: {
     'report-only': { type: 'boolean', default: false },
     'retry-failed': { type: 'boolean', default: false },
+    'refresh-metadata': { type: 'boolean', default: false },
     fresh: { type: 'boolean', default: false },
     threshold: { type: 'string' },
   },
