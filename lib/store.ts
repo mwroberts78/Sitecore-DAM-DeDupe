@@ -9,7 +9,7 @@ import {
 import { join } from 'node:path';
 import type { AssetRecord, ScanState } from './types.ts';
 
-/**@abstract
+/**
  * Crash safe scan state.
  * - assets.ndjson: one JSON line per processed asset, append-only. If asset appears
  *   twice - retried - last line wins.

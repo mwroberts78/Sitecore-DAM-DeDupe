@@ -164,7 +164,7 @@ async function request<T>(
       continue;
     }
 
-    const body = await res.text();
+    const body = await res.text().catch(() => '');
     lastError = new HttpError(res.status, url, body);
 
     if (res.status === 401 && sentToken) {

@@ -84,7 +84,7 @@ function firstScrollUrl(): string {
 const normalizeNextUrl = (href: string) =>
   `${config.baseUrl}${href.replace(/^https?:\/\/[^/]+/, '')}`;
 
-function isImage(entity: DamEntity): string | boolean {
+function isImage(entity: DamEntity): boolean {
   const name = String(entity.properties?.FileName ?? '').toLowerCase();
   const dot = name.lastIndexOf('.');
   return dot !== -1 && IMAGE_EXTENSIONS.has(name.slice(dot));
@@ -354,7 +354,7 @@ async function main(): Promise<void> {
   const report = writeReport({ store, groups, config });
   const t = report.totals;
   console.log(
-    `${t.groups} duplicate groups (${t.possibleDuplicates} possible duplicates) acress ${t.imagesHashed} images.`,
+    `${t.groups} duplicate groups (${t.possibleDuplicates} possible duplicates) across ${t.imagesHashed} images.`,
   );
   if (t.failed)
     console.log(
