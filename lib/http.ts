@@ -19,6 +19,10 @@ export class HttpError extends Error {
   }
 }
 
+// The API sometimes returns links on an internal host; keep the base url
+export const onBaseHost = (href: string) =>
+  `${config.baseUrl}${href.replace(/^https?:\/\/[^/]+/, '')}`;
+
 // True when a failure is network outage or DAM outage rather than a problem with one asset
 export function isOutage(err: unknown): boolean {
   if (err instanceof HttpError) return err.status >= 500 || err.status === 429;

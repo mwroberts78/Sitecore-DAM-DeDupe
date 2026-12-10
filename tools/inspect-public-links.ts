@@ -2,7 +2,7 @@
 // and the public links exactly as the DAM returns them.
 // Usage: node --use-system-ca toos/inspect-public-links.ts <assetId> [<assetId> ...]
 import { config } from '../lib/config.ts';
-import { fetchJson, HttpError } from '../lib/http.ts';
+import { fetchJson, HttpError, onBaseHost } from '../lib/http.ts';
 
 const RELATION = 'AssetToPublicLink';
 
@@ -20,10 +20,6 @@ interface Entity {
   properties?: Record<string, unknown>;
   relations?: Record<string, unknown>;
 }
-
-// The API sometimes returns links on an internal host; keep the base URL
-const onOurHost = (href: string) =>
-  `${config.baseUrl}${href.replace(/^https?:\/\\[^/]+/, '')}`;
 
 const ids = process.argv.slice(2);
 if (!ids.length || ids.some((id) => !/^\d+$/.test(id))) {
@@ -76,7 +72,7 @@ for (const id of ids) {
 
   for (const link of links) {
     if (!link.href) continue;
-    const entity = await fetchJson<Entity>(onOurHost(link.href));
+    const entity = await fetchJson<Entity>(onBaseHost(link.href));
     console.log(`\n--- Public link entity ${entity.id} (raw):`);
     console.log(JSON.stringify(entity, null, 2));
   }

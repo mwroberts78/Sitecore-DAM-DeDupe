@@ -9,6 +9,7 @@ import {
   getAccessToken,
   HttpError,
   isOutage,
+  onBaseHost,
 } from './lib/http.ts';
 import { writeReport } from './lib/report.ts';
 import { Store } from './lib/store.ts';
@@ -79,10 +80,6 @@ function firstScrollUrl(): string {
   });
   return `${config.baseUrl}/api/entities/scroll?${params}`;
 }
-
-// API sometimes will return 'next' links on internal hosts; keep the base URL
-const normalizeNextUrl = (href: string) =>
-  `${config.baseUrl}${href.replace(/^https?:\/\/[^/]+/, '')}`;
 
 function isImage(entity: DamEntity): boolean {
   const name = String(entity.properties?.FileName ?? '').toLowerCase();
@@ -264,9 +261,7 @@ async function scan(): Promise<void> {
     if (stopping) break; // keep cursor on this page so unfinished items are redone
 
     url =
-      entities.length && page.next?.href
-        ? normalizeNextUrl(page.next.href)
-        : null;
+      entities.length && page.next?.href ? onBaseHost(page.next.href) : null;
     state.scrollUrl = url;
     state.enumerationComplete = !url;
     store.saveState();
@@ -321,9 +316,7 @@ async function refreshMetadata(): Promise<void> {
       `\rPages read: ${pages} | records updated: ${updated}  `,
     );
     url =
-      entities.length && page.next?.href
-        ? normalizeNextUrl(page.next.href)
-        : null;
+      entities.length && page.next?.href ? onBaseHost(page.next.href) : null;
   }
 }
 
