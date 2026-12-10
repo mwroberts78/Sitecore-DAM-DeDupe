@@ -2,7 +2,7 @@
   "name": "AFL-MarCom-SitecoreDAM-DeDupe",
   "version": "1.0.0",
   "description": "",
-  "main": "find-dupes.js",
+  "main": "find-dupes.ts",
   "scripts": {
     "scan": "node --use-system-ca find-dupes.ts",
     "report": "node --use-system-ca find-dupes.ts --report-only",
