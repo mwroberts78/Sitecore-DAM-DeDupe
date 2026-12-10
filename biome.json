@@ -7,7 +7,12 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!node_modules", "!lib/report-template.html"]
+    "includes": [
+      "**",
+      "!node_modules",
+      "!README.md",
+      "!lib/report-template.html"
+    ]
   },
   "formatter": {
     "enabled": true,
