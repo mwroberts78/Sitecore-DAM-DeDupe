@@ -1,7 +1,5 @@
 import { existsSync, renameSync } from 'node:fs';
-import type { SocketConnectOpts } from 'node:net';
 import { join } from 'node:path';
-import { escape } from 'node:querystring';
 import { findGroups } from './lib/cluster.ts';
 import { config } from './lib/config.ts';
 import { analyzeImage } from './lib/hash.ts';
